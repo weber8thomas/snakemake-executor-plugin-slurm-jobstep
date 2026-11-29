@@ -387,6 +387,22 @@ class Executor(RealExecutor):
         else:
             self.report_job_success(job_info)
 
+    def get_job_args(self, job: JobExecutorInterface, **kwargs):
+        if not job.is_group():
+            return super().get_job_args(job, **kwargs)
+        # A group job runs its members with a job-internal scheduler. With
+        # the default `--cores all`, that scheduler sees every logical CPU of
+        # the step (e.g. 2 hyperthreads per requested core) and no memory
+        # limit, so it starts more members at once than the allocation was
+        # sized for (cores and memory of one layer of the group) and members
+        # get OOM-killed. Bound it to what was requested from SLURM.
+        kwargs.setdefault("cores", job.threads)
+        args = super().get_job_args(job, **kwargs)
+        mem_mb = job.resources.get("mem_mb")
+        if isinstance(mem_mb, int) and mem_mb > 0:
+            args += f" --resources mem_mb={mem_mb}"
+        return args
+
     def cancel(self):
         pass
 
